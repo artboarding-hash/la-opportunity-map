@@ -1,0 +1,101 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LA small-lot opportunity map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root{--navy:#1F4E78;--ink:#1d1d1f;--mute:#6b7280;--line:#e5e7eb}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font:13px/1.4 -apple-system,Segoe UI,Calibri,Arial,sans-serif;color:var(--ink)}
+#app{display:grid;grid-template-columns:330px 1fr;height:100%}
+#side{overflow-y:auto;border-right:1px solid var(--line);background:#fafaf8}
+#side header{background:var(--navy);color:#fff;padding:12px 14px}#side header h1{font-size:16px;margin:0}#side header p{margin:3px 0 0;font-size:11.5px;opacity:.88}
+.sec{padding:10px 14px;border-bottom:1px solid var(--line)}.sec h2{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--navy);margin:0 0 6px}
+select{width:100%;padding:5px;border:1px solid var(--line);border-radius:5px;background:#fff;font-size:12.5px}
+.sl{margin:6px 0}.sl label{display:flex;justify-content:space-between;font-size:12px}.sl b{font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--navy)}
+.seg{display:flex;gap:4px}.seg button{flex:1;padding:5px;border:1px solid var(--line);background:#fff;border-radius:5px;cursor:pointer;font-size:11.5px}.seg button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+#map{height:100%}
+.legend{background:#fff;padding:8px 10px;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.2);font-size:11px;line-height:1.5}
+.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:middle}
+#top div{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #eee;cursor:pointer;font-size:12px}#top div:hover{background:#eef3f8}
+.pp{font-size:12px;min-width:270px}.pp h3{margin:0 0 4px;font-size:13px}.pp table{border-collapse:collapse;width:100%}.pp td{padding:2px 3px;border-bottom:1px solid #eee}.pp td.n{text-align:right;font-variant-numeric:tabular-nums}
+.pp .par{border-top:2px solid var(--navy);margin-top:6px;padding-top:4px}.pp a{color:var(--navy);font-weight:600}
+.note{font-size:11px;color:var(--mute)}
+@media(max-width:800px){#app{grid-template-columns:1fr;grid-template-rows:55% 45%}#side{order:2}#map{order:1}}
+</style></head><body><div id="app">
+<div id="side">
+<header><h1>LA small-lot opportunity map</h1><p>Where SB 684 small-lot homes pencil best, City of Los Angeles. Click a hex for its top parcels and open any of them in the calculator.</p></header>
+<div class="sec"><h2>Product</h2><select id="product"><option value="sb684">Small-lot for-sale homes (SB 684 / SB 1123)</option><option disabled>SB 9 lot split + duplexes (next)</option><option disabled>ADU rental (next)</option><option disabled>ED 1 affordable rental (next)</option></select></div>
+<div class="sec"><h2>Color by</h2><select id="layer">
+<option value="x">Score: value of what you can build &divide; total cost</option>
+<option value="ppsf">Sale price $/sf (Redfin, ZIP)</option>
+<option value="acqlot">Purchase price per lot sf</option>
+<option value="bsf">Buildable sf per lot sf</option>
+<option value="n">Parcels that pass the screen</option>
+<option value="pm">New-home permits since 2023 (no fire rebuilds, no ADUs)</option></select>
+<div style="margin-top:8px" class="seg" id="set"><button data-v="A" class="on">Multifamily-zoned + vacant lots</button><button data-v="B">+ single-family lots with a house</button></div>
+<div class="note" style="margin-top:4px">Second option adds single-family lots that would need to be vacant (abandoned, fire-damaged or uninhabitable) to qualify.</div>
+<div class="sl"><label><span>Hide hexes with fewer parcels than</span><b id="v_minn"></b></label><input type="range" id="minn" min="1" max="30" step="1" value="3"></div></div>
+<div class="sec"><h2>Assumptions (all hexes recalculate)</h2><div id="sliders"></div></div>
+<div class="sec"><h2>Top 15 hexes</h2><div id="top"></div></div>
+<div class="sec note"><b>Score</b> = buildable sf &times; sale $/sf &times; (1 &minus; selling costs) &divide; (purchase price + hard cost &times; (1 + GC fee) + soft costs and city fees per home). 1.0 = break-even before financing and profit; no margin is held back. Each hex shows its typical parcel (medians).<br>
+<b>Buildable sf</b> = least of: max(1.25, zone FAR) &times; lot; homes &times; 1,750 net &divide; 0.92; FAR-used cap &times; lot. Homes = lots allowed (600 sf multifamily / 1,200 sf single-family, max 10).<br>
+<b>Purchase price</b> = property as it stands: Assessor value if sold 2024&ndash;26, otherwise a model fit on those sales (typical error 15% single-family, 16% 2&ndash;4 units, 25% 5+ units, 31% other, 72% vacant). The model prices normal condition; distressed lots sell for less.<br>
+<b>Sale $/sf</b> = Redfin ZIP median of all sales, 12-month average (includes condos and resale; not new construction).<br>
+<b>Screen</b> removes very high fire zones, condos and shared lots, likely rent-stabilized buildings (2+ units built before 1979), lots over 5 acres (1.5 single-family). Not checked: tenant history (5 yrs), Ellis Act (15 yrs), state High fire zones, fault zones, coastal permits, height and setbacks.<br>
+Sources: LA County Assessor and parcel GIS, LA City zoning and overlays, FEMA flood (city copy), LADBS permits, Redfin Data Center. Built Dec 14, 2026. Screening only, not legal or survey advice.</div>
+</div>
+<div id="map"></div></div>
+<script>
+const SLD=[['hard','Hard cost ($/sf)',150,450,5,250,v=>'$'+v],['gc','GC fee',0,0.15,0.005,0.07,v=>(v*100).toFixed(1)+'%'],
+['soft','Soft costs per home',10000,100000,2500,40000,v=>'$'+(v/1000).toFixed(1)+'K'],['fees','City fees per home',10000,120000,2500,50000,v=>'$'+(v/1000).toFixed(1)+'K'],
+['sell','Selling costs',0,0.08,0.0025,0.05,v=>(v*100).toFixed(2)+'%'],['farcap','FAR used, cap (height/setback realism)',0.8,3,0.05,1.5,v=>(+v).toFixed(2)],
+['home','Target home size (sf)',800,2500,50,1500,v=>v.toLocaleString()],['prem','New-construction premium on ZIP $/sf',-0.1,0.4,0.01,0,v=>(v*100).toFixed(0)+'%']];
+const S={};const box=document.getElementById('sliders');
+SLD.forEach(s=>{S[s[0]]=s[5];const d=document.createElement('div');d.className='sl';d.innerHTML='<label><span>'+s[1]+'</span><b id="v_'+s[0]+'">'+s[6](s[5])+'</b></label><input type="range" min="'+s[2]+'" max="'+s[3]+'" step="'+s[4]+'" value="'+s[5]+'">';
+ box.appendChild(d);d.querySelector('input').addEventListener('input',e=>{S[s[0]]=+e.target.value;document.getElementById('v_'+s[0]).textContent=s[6](S[s[0]]);sched()})});
+let SET='A',MINN=3,LAYER='x',DATA,lay=[],pend=false;
+document.querySelectorAll('#set button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#set button').forEach(x=>x.classList.remove('on'));b.classList.add('on');SET=b.dataset.v;sched()});
+document.getElementById('layer').onchange=e=>{LAYER=e.target.value;sched()};
+const mn=document.getElementById('minn');document.getElementById('v_minn').textContent=mn.value;mn.oninput=()=>{MINN=+mn.value;document.getElementById('v_minn').textContent=MINN;sched()};
+function sched(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;paint()})}
+const money=v=>'$'+Math.round(v).toLocaleString(),km=v=>v>=1e6?'$'+(v/1e6).toFixed(2)+'M':'$'+Math.round(v/1e3)+'K';
+function calc(lot,cap,mh,acq,ppsf){const bsf=Math.min(cap,S.farcap*lot);const homes=Math.min(mh,Math.max(1,Math.round(bsf/S.home)));
+ const rev=bsf*ppsf*(1+S.prem)*(1-S.sell);const cost=acq+bsf*S.hard*(1+S.gc)+homes*(S.soft+S.fees);return {bsf,homes,rev,cost,x:rev/cost}}
+function val(h){const a=h[SET];if(LAYER==='pm')return h.pm;if(!a||a.n<MINN)return null;
+ if(LAYER==='x')return calc(a.lot,a.cap,a.mh,a.acq,a.ppsf).x;if(LAYER==='ppsf')return a.ppsf;if(LAYER==='acqlot')return a.acq/a.lot;
+ if(LAYER==='bsf')return Math.min(a.cap,S.farcap*a.lot)/a.lot;if(LAYER==='n')return a.n}
+const SC={x:{stops:[[0.8,'#b2182b'],[1.0,'#f4a582'],[1.15,'#fddbc7'],[1.3,'#d9f0d3'],[1.6,'#7fbf7b'],[2.0,'#1b7837']],f:v=>v.toFixed(2)},
+ ppsf:{stops:[[400,'#f7fcf5'],[600,'#c7e9c0'],[800,'#74c476'],[1000,'#31a354'],[1300,'#006d2c']],f:v=>'$'+Math.round(v)},
+ acqlot:{stops:[[50,'#1b7837'],[150,'#7fbf7b'],[250,'#d9f0d3'],[400,'#fddbc7'],[700,'#b2182b']],f:v=>'$'+Math.round(v)+'/sf'},
+ bsf:{stops:[[0.8,'#f7fcf5'],[1.0,'#c7e9c0'],[1.25,'#74c476'],[1.5,'#31a354'],[2,'#006d2c']],f:v=>v.toFixed(2)},
+ n:{stops:[[1,'#f7fbff'],[10,'#c6dbef'],[40,'#6baed6'],[100,'#2171b5'],[250,'#08306b']],f:v=>Math.round(v)},
+ pm:{stops:[[1,'#fff5eb'],[3,'#fdd0a2'],[8,'#fd8d3c'],[15,'#d94801'],[30,'#7f2704']],f:v=>Math.round(v)}};
+function hex2rgb(h){return [1,3,5].map(i=>parseInt(h.substr(i,2),16))}
+function color(v){const st=SC[LAYER].stops;if(v<=st[0][0])return st[0][1];if(v>=st[st.length-1][0])return st[st.length-1][1];
+ for(let i=1;i<st.length;i++)if(v<=st[i][0]){const t=(v-st[i-1][0])/(st[i][0]-st[i-1][0]);const a=hex2rgb(st[i-1][1]),b=hex2rgb(st[i][1]);return 'rgb('+a.map((x,k)=>Math.round(x+(b[k]-x)*t)).join(',')+')'}}
+const map=L.map('map',{preferCanvas:true}).setView([34.05,-118.35],11);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{attribution:'&copy; OpenStreetMap, &copy; CARTO',maxZoom:19}).addTo(map);
+const legend=L.control({position:'bottomright'});legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.id='legend';return d};legend.addTo(map);
+function corners(h,M){const out=[];for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);const x=M.R*Math.sqrt(3)*(h.q+h.r/2)+M.R*Math.cos(a),y=M.R*1.5*h.r+M.R*Math.sin(a);out.push([M.LAT0+y/M.KY,M.LON0+x/M.KX])}return out}
+function calcLink(t){const c=calc(t.lot,t.cap,t.mh,t.acq,t.ppsf);const hs=Math.max(500,Math.round(c.bsf/c.homes/25)*25);
+ const fl=t.fl?(t.fl.match(/([\d.]+) ft/)?(+RegExp.$1+1):1):0;
+ const p={addr:t.a,ain:t.ain,zone:t.z,tier:t.t,zc:t.zc==='SF'?'SF':'MF',minlot:t.zc==='SF'?1200:600,farmax:t.far||1.25,flood:t.fl,hill:t.hs,
+  lot_sf:t.lot,land:t.acq,src_land:t.b+(t.e?' \u00b1'+Math.round(t.e*100)+'% typical':''),homes:c.homes,home_sf:hs,src_home_sf:'Map: buildable sf \u00f7 homes',
+  price_psf:Math.round(t.ppsf*(1+S.prem)),src_price_psf:'Redfin ZIP median, all sales',hard_psf:S.hard,gc_pct:S.gc,soft_per_home:S.soft,fees_per_home:S.fees,sell_pct:S.sell,flood_raise:fl,
+  acqb:km(t.acq)+' ('+t.b+(t.e?', typical error '+Math.round(t.e*100)+'%':'')+')',ppsfb:'$'+t.ppsf+'/sf ZIP median (Redfin, all sales, 12 months)'};
+ return 'calc.html?'+new URLSearchParams(p).toString()}
+function popup(h){const a=h[SET];let o='<div class="pp"><h3>Hex: '+(a?a.n:0)+' parcels pass the screen</h3>';
+ if(a){const c=calc(a.lot,a.cap,a.mh,a.acq,a.ppsf);o+='<table><tr><td>Typical lot</td><td class="n">'+a.lot.toLocaleString()+' sf</td></tr><tr><td>Typical purchase price</td><td class="n">'+km(a.acq)+'</td></tr><tr><td>Sale $/sf (ZIP)</td><td class="n">$'+a.ppsf+'</td></tr><tr><td>Buildable / homes</td><td class="n">'+Math.round(c.bsf).toLocaleString()+' sf / '+c.homes+'</td></tr><tr><td>Score</td><td class="n"><b>'+c.x.toFixed(2)+'</b></td></tr><tr><td>New-home permits since 2023</td><td class="n">'+h.pm+(h.sl?' ('+h.sl+' small-lot)':'')+'</td></tr></table>';
+  a.top.forEach(t=>{const c=calc(t.lot,t.cap,t.mh,t.acq,t.ppsf);o+='<div class="par"><b>'+t.a.replace(/ LOS ANGELES CA| CA (?=\d{5})/,'')+'</b><br>'+t.z+' &middot; '+t.lot.toLocaleString()+' sf lot &middot; '+c.homes+' homes, '+Math.round(c.bsf).toLocaleString()+' sf<br>Purchase '+km(t.acq)+' ('+t.b+') &middot; score <b>'+c.x.toFixed(2)+'</b>'+(t.fl?' &middot; flood '+t.fl:'')+(t.hs?' &middot; hillside':'')+'<br><span class="note">'+t.t+'</span><br><a href="'+calcLink(t)+'" target="_blank">Open in calculator &rarr;</a></div>'})}
+ else o+='<p class="note">No screened parcels here. New-home permits since 2023: '+h.pm+'</p>';return o+'</div>'}
+function paint(){if(!DATA)return;const M=DATA.meta;const ranked=[];
+ DATA.hexes.forEach((h,i)=>{const v=val(h);const p=lay[i];if(v==null||(LAYER==='pm'&&!v)){p.setStyle({fillOpacity:0,opacity:0});return}
+  p.setStyle({fillColor:color(v),fillOpacity:.72,color:'#fff',weight:.4,opacity:.6});ranked.push([v,i])});
+ const st=SC[LAYER].stops;document.getElementById('legend').innerHTML='<b>'+document.getElementById('layer').selectedOptions[0].text.split(':')[0]+'</b><br>'+st.map(s=>'<i style="background:'+s[1]+'"></i>'+SC[LAYER].f(s[0])).reverse().join('<br>');
+ const asc=LAYER==='acqlot';ranked.sort((a,b)=>asc?a[0]-b[0]:b[0]-a[0]);
+ document.getElementById('top').innerHTML=ranked.slice(0,15).map(([v,i])=>{const h=DATA.hexes[i],a=h[SET];const nm=a&&a.top[0]?a.top[0].a.replace(/^.*?\d+\S* /,'').replace(/ LOS ANGELES CA| CA (?=\d{5})/,' '):'';
+  return '<div data-i="'+i+'"><span>'+nm+'</span><b>'+SC[LAYER].f(v)+'</b></div>'}).join('');
+ document.querySelectorAll('#top div').forEach(d=>d.onclick=()=>{const h=DATA.hexes[+d.dataset.i];map.setView([h.lat,h.lon],15);lay[+d.dataset.i].openPopup()})}
+fetch('hexes.json').then(r=>r.json()).then(d=>{DATA=d;d.hexes.forEach(h=>{const p=L.polygon(corners(h,d.meta),{weight:.4});p.bindPopup(()=>popup(h),{maxWidth:340});p.addTo(map);lay.push(p)});paint()});
+</script></body></html>
