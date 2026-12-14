@@ -34,7 +34,7 @@ def parcel_calc(lot, cap, maxh, acq, ppsf, p=DEF):
     return bsf, homes, rev, cost
 
 A = ("Eligible", "Likely", "Conditional")
-agg = {"A": collections.defaultdict(list), "B": collections.defaultdict(list)}
+agg = {k: collections.defaultdict(list) for k in ("A", "B", "Ax", "Bx")}
 allp = collections.Counter()
 for r in csv.DictReader(open(D / "parcel_inputs.csv")):
     lat, lon = f(r["lat"]), f(r["lon"])
@@ -47,8 +47,13 @@ for r in csv.DictReader(open(D / "parcel_inputs.csv")):
     if not (lot and cap and maxh and acq and ppsf): continue
     bsf, homes, rev, cost = parcel_calc(lot, cap, maxh, acq, ppsf)
     rec = (lot, cap, maxh, acq, ppsf, rev / cost, r)
-    agg["B"][h].append(rec)
-    if inA: agg["A"][h].append(rec)
+    # reliable purchase price: recorded 2024-26 sale, or model with typical error <= 25% (residential types)
+    rel = r["acq_basis"] == "Assessor, sold 2024-26" or (f(r["acq_typical_error"]) or 1) <= 0.25
+    agg["Bx"][h].append(rec)
+    if inA: agg["Ax"][h].append(rec)
+    if rel:
+        agg["B"][h].append(rec)
+        if inA: agg["A"][h].append(rec)
 
 # builder activity: LADBS new residential permits since 2023, excluding fire rebuilds
 perm = collections.Counter(); small = collections.Counter()
@@ -71,10 +76,10 @@ def top(recs, n=3):
     return out
 
 hexes = []
-for h in set(agg["B"]) | set(perm):
+for h in set(agg["Bx"]) | set(perm):
     lat, lon = hex_center(*h)
     o = {"q": h[0], "r": h[1], "lat": round(lat, 5), "lon": round(lon, 5), "np": allp[h], "pm": perm[h], "sl": small[h]}
-    for k in ("A", "B"):
+    for k in ("A", "B", "Ax", "Bx"):
         recs = agg[k].get(h, [])
         if recs:
             med = lambda i: st.median(x[i] for x in recs)

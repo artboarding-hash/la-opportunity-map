@@ -35,6 +35,7 @@ input[type=range]{width:100%;accent-color:var(--navy)}
 <option value="pm">New-home permits since 2023 (no fire rebuilds, no ADUs)</option></select>
 <div style="margin-top:8px" class="seg" id="set"><button data-v="A" class="on">Multifamily-zoned + vacant lots</button><button data-v="B">+ single-family lots with a house</button></div>
 <div class="note" style="margin-top:4px">Second option adds single-family lots that would need to be vacant (abandoned, fire-damaged or uninhabitable) to qualify.</div>
+<label style="display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:12px"><input type="checkbox" id="xall"><span>Include commercial, other and vacant lots (purchase-price estimate typically off by 31&ndash;72%)</span></label>
 <div class="sl"><label><span>Hide hexes with fewer parcels than</span><b id="v_minn"></b></label><input type="range" id="minn" min="1" max="30" step="1" value="3"></div></div>
 <div class="sec"><h2>Assumptions (all hexes recalculate)</h2><div id="sliders"></div></div>
 <div class="sec"><h2>Top 15 hexes</h2><div id="top"></div></div>
@@ -54,15 +55,17 @@ const SLD=[['hard','Hard cost ($/sf)',150,450,5,250,v=>'$'+v],['gc','GC fee',0,0
 const S={};const box=document.getElementById('sliders');
 SLD.forEach(s=>{S[s[0]]=s[5];const d=document.createElement('div');d.className='sl';d.innerHTML='<label><span>'+s[1]+'</span><b id="v_'+s[0]+'">'+s[6](s[5])+'</b></label><input type="range" min="'+s[2]+'" max="'+s[3]+'" step="'+s[4]+'" value="'+s[5]+'">';
  box.appendChild(d);d.querySelector('input').addEventListener('input',e=>{S[s[0]]=+e.target.value;document.getElementById('v_'+s[0]).textContent=s[6](S[s[0]]);sched()})});
-let SET='A',MINN=3,LAYER='x',DATA,lay=[],pend=false;
+let XALL=false,SET='A',MINN=3,LAYER='x',DATA,lay=[],pend=false;
 document.querySelectorAll('#set button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#set button').forEach(x=>x.classList.remove('on'));b.classList.add('on');SET=b.dataset.v;sched()});
 document.getElementById('layer').onchange=e=>{LAYER=e.target.value;sched()};
 const mn=document.getElementById('minn');document.getElementById('v_minn').textContent=mn.value;mn.oninput=()=>{MINN=+mn.value;document.getElementById('v_minn').textContent=MINN;sched()};
+document.getElementById('xall').onchange=e=>{XALL=e.target.checked;sched()};
+const K=h=>h[SET+(XALL?'x':'')];
 function sched(){if(pend)return;pend=true;requestAnimationFrame(()=>{pend=false;paint()})}
 const money=v=>'$'+Math.round(v).toLocaleString(),km=v=>v>=1e6?'$'+(v/1e6).toFixed(2)+'M':'$'+Math.round(v/1e3)+'K';
 function calc(lot,cap,mh,acq,ppsf){const bsf=Math.min(cap,S.farcap*lot);const homes=Math.min(mh,Math.max(1,Math.round(bsf/S.home)));
  const rev=bsf*ppsf*(1+S.prem)*(1-S.sell);const cost=acq+bsf*S.hard*(1+S.gc)+homes*(S.soft+S.fees);return {bsf,homes,rev,cost,x:rev/cost}}
-function val(h){const a=h[SET];if(LAYER==='pm')return h.pm;if(!a||a.n<MINN)return null;
+function val(h){const a=K(h);if(LAYER==='pm')return h.pm;if(!a||a.n<MINN)return null;
  if(LAYER==='x')return calc(a.lot,a.cap,a.mh,a.acq,a.ppsf).x;if(LAYER==='ppsf')return a.ppsf;if(LAYER==='acqlot')return a.acq/a.lot;
  if(LAYER==='bsf')return Math.min(a.cap,S.farcap*a.lot)/a.lot;if(LAYER==='n')return a.n}
 const SC={x:{stops:[[0.8,'#b2182b'],[1.0,'#f4a582'],[1.15,'#fddbc7'],[1.3,'#d9f0d3'],[1.6,'#7fbf7b'],[2.0,'#1b7837']],f:v=>v.toFixed(2)},
@@ -75,7 +78,8 @@ function hex2rgb(h){return [1,3,5].map(i=>parseInt(h.substr(i,2),16))}
 function color(v){const st=SC[LAYER].stops;if(v<=st[0][0])return st[0][1];if(v>=st[st.length-1][0])return st[st.length-1][1];
  for(let i=1;i<st.length;i++)if(v<=st[i][0]){const t=(v-st[i-1][0])/(st[i][0]-st[i-1][0]);const a=hex2rgb(st[i-1][1]),b=hex2rgb(st[i][1]);return 'rgb('+a.map((x,k)=>Math.round(x+(b[k]-x)*t)).join(',')+')'}}
 const map=L.map('map',{preferCanvas:true}).setView([34.05,-118.35],11);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',{attribution:'&copy; OpenStreetMap, &copy; CARTO',maxZoom:19}).addTo(map);
+L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',{attribution:'Tiles &copy; Esri',maxZoom:16}).addTo(map);
+L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',{maxZoom:16,pane:'shadowPane'}).addTo(map);
 const legend=L.control({position:'bottomright'});legend.onAdd=()=>{const d=L.DomUtil.create('div','legend');d.id='legend';return d};legend.addTo(map);
 function corners(h,M){const out=[];for(let i=0;i<6;i++){const a=Math.PI/180*(60*i-30);const x=M.R*Math.sqrt(3)*(h.q+h.r/2)+M.R*Math.cos(a),y=M.R*1.5*h.r+M.R*Math.sin(a);out.push([M.LAT0+y/M.KY,M.LON0+x/M.KX])}return out}
 function calcLink(t){const c=calc(t.lot,t.cap,t.mh,t.acq,t.ppsf);const hs=Math.max(500,Math.round(c.bsf/c.homes/25)*25);
@@ -85,7 +89,7 @@ function calcLink(t){const c=calc(t.lot,t.cap,t.mh,t.acq,t.ppsf);const hs=Math.m
   price_psf:Math.round(t.ppsf*(1+S.prem)),src_price_psf:'Redfin ZIP median, all sales',hard_psf:S.hard,gc_pct:S.gc,soft_per_home:S.soft,fees_per_home:S.fees,sell_pct:S.sell,flood_raise:fl,
   acqb:km(t.acq)+' ('+t.b+(t.e?', typical error '+Math.round(t.e*100)+'%':'')+')',ppsfb:'$'+t.ppsf+'/sf ZIP median (Redfin, all sales, 12 months)'};
  return 'calc.html?'+new URLSearchParams(p).toString()}
-function popup(h){const a=h[SET];let o='<div class="pp"><h3>Hex: '+(a?a.n:0)+' parcels pass the screen</h3>';
+function popup(h){const a=K(h);let o='<div class="pp"><h3>Hex: '+(a?a.n:0)+' parcels pass the screen</h3>';
  if(a){const c=calc(a.lot,a.cap,a.mh,a.acq,a.ppsf);o+='<table><tr><td>Typical lot</td><td class="n">'+a.lot.toLocaleString()+' sf</td></tr><tr><td>Typical purchase price</td><td class="n">'+km(a.acq)+'</td></tr><tr><td>Sale $/sf (ZIP)</td><td class="n">$'+a.ppsf+'</td></tr><tr><td>Buildable / homes</td><td class="n">'+Math.round(c.bsf).toLocaleString()+' sf / '+c.homes+'</td></tr><tr><td>Score</td><td class="n"><b>'+c.x.toFixed(2)+'</b></td></tr><tr><td>New-home permits since 2023</td><td class="n">'+h.pm+(h.sl?' ('+h.sl+' small-lot)':'')+'</td></tr></table>';
   a.top.forEach(t=>{const c=calc(t.lot,t.cap,t.mh,t.acq,t.ppsf);o+='<div class="par"><b>'+t.a.replace(/ LOS ANGELES CA| CA (?=\d{5})/,'')+'</b><br>'+t.z+' &middot; '+t.lot.toLocaleString()+' sf lot &middot; '+c.homes+' homes, '+Math.round(c.bsf).toLocaleString()+' sf<br>Purchase '+km(t.acq)+' ('+t.b+') &middot; score <b>'+c.x.toFixed(2)+'</b>'+(t.fl?' &middot; flood '+t.fl:'')+(t.hs?' &middot; hillside':'')+'<br><span class="note">'+t.t+'</span><br><a href="'+calcLink(t)+'" target="_blank">Open in calculator &rarr;</a></div>'})}
  else o+='<p class="note">No screened parcels here. New-home permits since 2023: '+h.pm+'</p>';return o+'</div>'}
@@ -94,7 +98,7 @@ function paint(){if(!DATA)return;const M=DATA.meta;const ranked=[];
   p.setStyle({fillColor:color(v),fillOpacity:.72,color:'#fff',weight:.4,opacity:.6});ranked.push([v,i])});
  const st=SC[LAYER].stops;document.getElementById('legend').innerHTML='<b>'+document.getElementById('layer').selectedOptions[0].text.split(':')[0]+'</b><br>'+st.map(s=>'<i style="background:'+s[1]+'"></i>'+SC[LAYER].f(s[0])).reverse().join('<br>');
  const asc=LAYER==='acqlot';ranked.sort((a,b)=>asc?a[0]-b[0]:b[0]-a[0]);
- document.getElementById('top').innerHTML=ranked.slice(0,15).map(([v,i])=>{const h=DATA.hexes[i],a=h[SET];const nm=a&&a.top[0]?a.top[0].a.replace(/^.*?\d+\S* /,'').replace(/ LOS ANGELES CA| CA (?=\d{5})/,' '):'';
+ document.getElementById('top').innerHTML=ranked.slice(0,15).map(([v,i])=>{const h=DATA.hexes[i],a=K(h);const nm=a&&a.top[0]?a.top[0].a.replace(/^.*?\d+\S* /,'').replace(/ LOS ANGELES CA| CA (?=\d{5})/,' '):'';
   return '<div data-i="'+i+'"><span>'+nm+'</span><b>'+SC[LAYER].f(v)+'</b></div>'}).join('');
  document.querySelectorAll('#top div').forEach(d=>d.onclick=()=>{const h=DATA.hexes[+d.dataset.i];map.setView([h.lat,h.lon],15);lay[+d.dataset.i].openPopup()})}
 fetch('hexes.json').then(r=>r.json()).then(d=>{DATA=d;d.hexes.forEach(h=>{const p=L.polygon(corners(h,d.meta),{weight:.4});p.bindPopup(()=>popup(h),{maxWidth:340});p.addTo(map);lay.push(p)});paint()});
