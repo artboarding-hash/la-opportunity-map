@@ -101,5 +101,5 @@ function paint(){if(!DATA)return;const M=DATA.meta;const ranked=[];
  document.getElementById('top').innerHTML=ranked.slice(0,15).map(([v,i])=>{const h=DATA.hexes[i],a=K(h);const nm=a&&a.top[0]?a.top[0].a.replace(/^.*?\d+\S* /,'').replace(/ LOS ANGELES CA| CA (?=\d{5})/,' '):'';
   return '<div data-i="'+i+'"><span>'+nm+'</span><b>'+SC[LAYER].f(v)+'</b></div>'}).join('');
  document.querySelectorAll('#top div').forEach(d=>d.onclick=()=>{const h=DATA.hexes[+d.dataset.i];map.setView([h.lat,h.lon],15);lay[+d.dataset.i].openPopup()})}
-fetch('hexes.json').then(r=>r.json()).then(d=>{DATA=d;d.hexes.forEach(h=>{const p=L.polygon(corners(h,d.meta),{weight:.4});p.bindPopup(()=>popup(h),{maxWidth:340});p.addTo(map);lay.push(p)});paint()});
+fetch('hexes.json?v=20261214b').then(r=>r.json()).then(d=>{DATA=d;d.hexes.forEach(h=>{const p=L.polygon(corners(h,d.meta),{weight:.4});p.bindPopup(()=>popup(h),{maxWidth:340});p.addTo(map);lay.push(p)});paint()});
 </script></body></html>
